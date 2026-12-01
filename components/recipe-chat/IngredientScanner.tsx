@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import Image from "next/image";
 import { Language } from "@/app/common/types";
+import { API_CONFIG } from "@/config/api";
 
 interface IngredientScannerProps {
   lang: Language;
@@ -28,11 +29,44 @@ export default function IngredientScanner({
   onRecommendRequest,
 }: IngredientScannerProps) {
   const [tagInput, setTagInput] = useState("");
+  const [scanError, setScanError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 캔버스를 이용한 클라이언트 사이드 이미지 최적화 (업로드 속도 대폭 개선)
+  const compressImage = (dataUrl: string, maxDimension = 1280, quality = 0.8): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setScanError(null);
       const reader = new FileReader();
       reader.onloadend = () => {
         setSelectedImage(reader.result as string);
@@ -41,17 +75,53 @@ export default function IngredientScanner({
     }
   };
 
-  const handleAnalyzeImage = () => {
+  const handleAnalyzeImage = async () => {
     if (!selectedImage || isAnalyzing) return;
     setIsAnalyzing(true);
+    setScanError(null);
 
-    setTimeout(() => {
-      const detected =
-        lang === Language.japanese
-          ? ["トマト", "卵", "ネギ", "豚肉"]
-          : ["토마토", "달걀", "대파", "삼겹살"];
+    try {
+      // 이미지 최적화 압축 후 백엔드 전송
+      const optimizedImage = await compressImage(selectedImage);
+
+      const res = await fetch(`${API_CONFIG.PUBLIC_BASE_URL}/recipe-chat/scan-ingredients`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image: optimizedImage,
+          lang: lang === Language.japanese ? "japanese" : "korean",
+        }),
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text().catch(() => "");
+        throw new Error(`Server error: ${res.status} ${errorText}`);
+      }
+
+      const data = await res.json();
+      const detected: string[] = Array.isArray(data.ingredients) ? data.ingredients : [];
+
+      if (detected.length === 0) {
+        setScanError(
+          lang === Language.japanese
+            ? "写真から食材を検出できませんでした。別の写真を試すか、下の入力欄から手動で追加してください。"
+            : "사진에서 식재료를 감지하지 못했습니다. 다른 사진을 시도하시거나 아래 보관함에서 직접 재료를 추가해 주세요."
+        );
+        setIsAnalyzing(false);
+        return;
+      }
+
       onAnalyzeComplete(detected);
-    }, 2500);
+    } catch (error: any) {
+      console.error("AI Ingredient Scan Error:", error);
+      setScanError(
+        lang === Language.japanese
+          ? "写真の分析中にエラーが発生しました。もう一度お試しください。"
+          : "사진 분석 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const handleAddTag = (e: React.FormEvent) => {
@@ -144,6 +214,12 @@ export default function IngredientScanner({
             </svg>
             <span>{lang === Language.japanese ? "AIで食材を分析" : "AI 재료 스캔 시작"}</span>
           </button>
+        )}
+
+        {scanError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-medium leading-relaxed">
+            {scanError}
+          </div>
         )}
       </div>
 
