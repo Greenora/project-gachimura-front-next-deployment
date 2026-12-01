@@ -69,6 +69,7 @@ export default function IngredientScanner({
   };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isAnalyzing) return;
     const file = e.target.files?.[0];
     if (file) {
       setScanError(null);
@@ -78,6 +79,7 @@ export default function IngredientScanner({
       };
       reader.readAsDataURL(file);
     }
+    e.target.value = "";
   };
 
   const handleAnalyzeImage = async () => {
@@ -157,8 +159,15 @@ export default function IngredientScanner({
         </p>
 
         <div
-          onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-gray-200 rounded-xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer hover:border-green-600 hover:bg-green-50/20 transition-all group relative overflow-hidden min-h-[180px]"
+          onClick={() => {
+            if (!isAnalyzing) fileInputRef.current?.click();
+          }}
+          aria-disabled={isAnalyzing}
+          className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center gap-3 transition-all group relative overflow-hidden min-h-[180px] ${
+            isAnalyzing
+              ? "border-green-500/60 cursor-not-allowed"
+              : "border-gray-200 cursor-pointer hover:border-green-600 hover:bg-green-50/20"
+          }`}
         >
           {selectedImage ? (
             <>
@@ -168,18 +177,19 @@ export default function IngredientScanner({
                 fill
                 className="object-cover"
               />
-              <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <span className="text-xs font-bold text-white bg-green-700/80 px-3 py-1.5 rounded-full">
-                  {lang === Language.japanese ? "写真変更" : "사진 변경하기"}
-                </span>
-              </div>
-              {isAnalyzing && (
-                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-3 z-10 text-white">
-                  <div className="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin" />
-                  <span className="text-xs font-bold animate-pulse">
-                    {lang === Language.japanese ? "写真を分析중..." : "이미지 분석중..."}
+              {!isAnalyzing && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span className="text-xs font-bold text-white bg-green-700/90 px-3 py-1.5 rounded-full">
+                    {lang === Language.japanese ? "写真変更" : "사진 변경하기"}
                   </span>
-                  <div className="absolute left-0 right-0 h-1 bg-green-400 animate-[bounce_2s_infinite]" />
+                </div>
+              )}
+              {isAnalyzing && (
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2.5 z-10 text-white px-4 text-center">
+                  <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
+                  <span className="text-xs font-bold tracking-tight">
+                    {lang === Language.japanese ? "AIが食材を分析中..." : "AI가 식재료를 분석 중..."}
+                  </span>
                 </div>
               )}
             </>
@@ -206,6 +216,7 @@ export default function IngredientScanner({
           accept="image/*"
           ref={fileInputRef}
           onChange={handleImageChange}
+          disabled={isAnalyzing}
           className="hidden"
         />
 
@@ -219,6 +230,20 @@ export default function IngredientScanner({
             </svg>
             <span>{lang === Language.japanese ? "AIで食材を分析" : "AI 재료 스캔 시작"}</span>
           </button>
+        )}
+
+        {selectedImage && isAnalyzing && (
+          <div className="w-full py-3 px-4 rounded-xl bg-gray-100 border border-gray-200 text-xs font-semibold text-gray-500 flex items-center justify-center gap-2 select-none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>
+              {lang === Language.japanese
+                ? "分析中は新しい写真をアップロードできません"
+                : "분석이 끝날 때까지 사진 변경이 제한됩니다"}
+            </span>
+          </div>
         )}
 
         {scanError && (
