@@ -119,7 +119,7 @@ export default function IngredientScanner({
       }
 
       onAnalyzeComplete(detected);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("AI Ingredient Scan Error:", error);
       setScanError(
         lang === Language.japanese
