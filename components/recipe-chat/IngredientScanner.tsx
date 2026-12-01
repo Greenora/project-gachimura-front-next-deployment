@@ -38,6 +38,10 @@ export default function IngredientScanner({
       const img = new window.Image();
       img.onload = () => {
         let { width, height } = img;
+        if (width <= 0 || height <= 0) {
+          resolve(dataUrl);
+          return;
+        }
         if (width > maxDimension || height > maxDimension) {
           if (width > height) {
             height = Math.round((height * maxDimension) / width);
@@ -53,7 +57,8 @@ export default function IngredientScanner({
         const ctx = canvas.getContext("2d");
         if (ctx) {
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", quality));
+          const compressed = canvas.toDataURL("image/jpeg", quality);
+          resolve(compressed && compressed !== "data:," ? compressed : dataUrl);
         } else {
           resolve(dataUrl);
         }
