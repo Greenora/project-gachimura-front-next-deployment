@@ -45,7 +45,7 @@ export default function RecipeChatPage() {
   const [ingredients, setIngredients] = useState<string[]>([]);
 
   // AI 레시피 추천 처리 공통 함수
-  const triggerRecipeRecommendation = async (targetIngredients: string[], fromImage: boolean = false, imageUrl?: string, userMessageText?: string) => {
+  const triggerRecipeRecommendation = async (targetIngredients: string[], userMessageText?: string) => {
     setIsChatLoading(true);
 
     try {
@@ -118,7 +118,7 @@ export default function RecipeChatPage() {
     setMessages((prev) => [...prev, userMsg]);
     
     // 4. 레시피 추천 자동 시작
-    triggerRecipeRecommendation(updated, true, undefined, userMsg.text);
+    triggerRecipeRecommendation(updated, userMsg.text);
   };
 
   // 태그 수동 추가 완료 후 추천 요청 핸들러
@@ -137,7 +137,7 @@ export default function RecipeChatPage() {
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    triggerRecipeRecommendation(ingredients, false, undefined, userMsg.text);
+    triggerRecipeRecommendation(ingredients, userMsg.text);
   };
 
   // 사용자 직접 채팅 입력 전송 핸들러
@@ -150,7 +150,7 @@ export default function RecipeChatPage() {
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    triggerRecipeRecommendation(ingredients.length > 0 ? ingredients : ["임의 재료"], false, undefined, messageText);
+    triggerRecipeRecommendation(ingredients.length > 0 ? ingredients : ["임의 재료"], messageText);
   };
 
   return (

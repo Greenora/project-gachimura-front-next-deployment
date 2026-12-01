@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import Image from "next/image";
 import { Language } from "@/app/common/types";
+import { API_CONFIG } from "@/config/api";
 
 interface IngredientScannerProps {
   lang: Language;
@@ -28,30 +29,106 @@ export default function IngredientScanner({
   onRecommendRequest,
 }: IngredientScannerProps) {
   const [tagInput, setTagInput] = useState("");
+  const [scanError, setScanError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // 캔버스를 이용한 클라이언트 사이드 이미지 최적화 (업로드 속도 대폭 개선)
+  const compressImage = (dataUrl: string, maxDimension = 1280, quality = 0.8): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width <= 0 || height <= 0) {
+          resolve(dataUrl);
+          return;
+        }
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL("image/jpeg", quality);
+          resolve(compressed && compressed !== "data:," ? compressed : dataUrl);
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  };
+
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isAnalyzing) return;
     const file = e.target.files?.[0];
     if (file) {
+      setScanError(null);
       const reader = new FileReader();
       reader.onloadend = () => {
         setSelectedImage(reader.result as string);
       };
       reader.readAsDataURL(file);
     }
+    e.target.value = "";
   };
 
-  const handleAnalyzeImage = () => {
+  const handleAnalyzeImage = async () => {
     if (!selectedImage || isAnalyzing) return;
     setIsAnalyzing(true);
+    setScanError(null);
 
-    setTimeout(() => {
-      const detected =
-        lang === Language.japanese
-          ? ["トマト", "卵", "ネギ", "豚肉"]
-          : ["토마토", "달걀", "대파", "삼겹살"];
+    try {
+      // 이미지 최적화 압축 후 백엔드 전송
+      const optimizedImage = await compressImage(selectedImage);
+
+      const res = await fetch(`${API_CONFIG.PUBLIC_BASE_URL}/recipe-chat/scan-ingredients`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image: optimizedImage,
+          lang: lang === Language.japanese ? "japanese" : "korean",
+        }),
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text().catch(() => "");
+        throw new Error(`Server error: ${res.status} ${errorText}`);
+      }
+
+      const data = await res.json();
+      const detected: string[] = Array.isArray(data.ingredients) ? data.ingredients : [];
+
+      if (detected.length === 0) {
+        setScanError(
+          lang === Language.japanese
+            ? "写真から食材を検出できませんでした。別の写真を試すか、下の入力欄から手動で追加してください。"
+            : "사진에서 식재료를 감지하지 못했습니다. 다른 사진을 시도하시거나 아래 보관함에서 직접 재료를 추가해 주세요."
+        );
+        setIsAnalyzing(false);
+        return;
+      }
+
       onAnalyzeComplete(detected);
-    }, 2500);
+    } catch (error: unknown) {
+      console.error("AI Ingredient Scan Error:", error);
+      setScanError(
+        lang === Language.japanese
+          ? "写真の分析中にエラーが発生しました。もう一度お試しください。"
+          : "사진 분석 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const handleAddTag = (e: React.FormEvent) => {
@@ -82,8 +159,15 @@ export default function IngredientScanner({
         </p>
 
         <div
-          onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-gray-200 rounded-xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer hover:border-green-600 hover:bg-green-50/20 transition-all group relative overflow-hidden min-h-[180px]"
+          onClick={() => {
+            if (!isAnalyzing) fileInputRef.current?.click();
+          }}
+          aria-disabled={isAnalyzing}
+          className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center gap-3 transition-all group relative overflow-hidden min-h-[180px] ${
+            isAnalyzing
+              ? "border-green-500/60 cursor-not-allowed"
+              : "border-gray-200 cursor-pointer hover:border-green-600 hover:bg-green-50/20"
+          }`}
         >
           {selectedImage ? (
             <>
@@ -93,18 +177,19 @@ export default function IngredientScanner({
                 fill
                 className="object-cover"
               />
-              <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <span className="text-xs font-bold text-white bg-green-700/80 px-3 py-1.5 rounded-full">
-                  {lang === Language.japanese ? "写真変更" : "사진 변경하기"}
-                </span>
-              </div>
-              {isAnalyzing && (
-                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-3 z-10 text-white">
-                  <div className="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin" />
-                  <span className="text-xs font-bold animate-pulse">
-                    {lang === Language.japanese ? "写真を分析중..." : "이미지 분석중..."}
+              {!isAnalyzing && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span className="text-xs font-bold text-white bg-green-700/90 px-3 py-1.5 rounded-full">
+                    {lang === Language.japanese ? "写真変更" : "사진 변경하기"}
                   </span>
-                  <div className="absolute left-0 right-0 h-1 bg-green-400 animate-[bounce_2s_infinite]" />
+                </div>
+              )}
+              {isAnalyzing && (
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2.5 z-10 text-white px-4 text-center">
+                  <div className="w-8 h-8 border-[3px] border-white/30 border-t-white rounded-full animate-spin" />
+                  <span className="text-xs font-bold tracking-tight">
+                    {lang === Language.japanese ? "AIが食材を分析中..." : "AI가 식재료를 분석 중..."}
+                  </span>
                 </div>
               )}
             </>
@@ -131,6 +216,7 @@ export default function IngredientScanner({
           accept="image/*"
           ref={fileInputRef}
           onChange={handleImageChange}
+          disabled={isAnalyzing}
           className="hidden"
         />
 
@@ -144,6 +230,26 @@ export default function IngredientScanner({
             </svg>
             <span>{lang === Language.japanese ? "AIで食材を分析" : "AI 재료 스캔 시작"}</span>
           </button>
+        )}
+
+        {selectedImage && isAnalyzing && (
+          <div className="w-full py-3 px-4 rounded-xl bg-gray-100 border border-gray-200 text-xs font-semibold text-gray-500 flex items-center justify-center gap-2 select-none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>
+              {lang === Language.japanese
+                ? "分析中は新しい写真をアップロードできません"
+                : "분석이 끝날 때까지 사진 변경이 제한됩니다"}
+            </span>
+          </div>
+        )}
+
+        {scanError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-medium leading-relaxed">
+            {scanError}
+          </div>
         )}
       </div>
 
